@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>成本分析系統</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root { --primary: #102a43; --accent: #243b53; --bg: #f0f4f8; --text: #334e68; }
+        body { font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+        .nav { background: var(--primary); color: white; padding: 12px 30px; font-size: 1.1rem; font-weight: 600; letter-spacing: 1px; }
+        .container { max-width: 1100px; margin: 20px auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+        
+        .info-header { display: flex; gap: 15px; margin-bottom: 20px; align-items: flex-end; }
+        .info-header div { width: 180px; }
+        .info-header label { font-size: 12px; color: #627d98; display: block; margin-bottom: 4px; font-weight: bold; }
+        .info-header input { width: 100%; padding: 6px 10px; font-size: 13px; border: 1px solid #bcccdc; border-radius: 4px; background: #f0f4f8; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; border: 1px solid #d9e2ec; }
+        th { background: #f0f4f8; border: 1px solid #d9e2ec; padding: 12px 8px; font-size: 14px; color: #334e68; }
+        td { border: 1px solid #d9e2ec; padding: 4px; text-align: center; }
+        input.cell-input { width: 100%; border: 1px solid transparent; padding: 8px; box-sizing: border-box; font-size: 14px; background: transparent; text-align: inherit; }
+        input.cell-input:focus { border-color: #627d98; background: #fff; outline: none; border-radius: 2px; }
+        
+        .btn-group { margin-bottom: 15px; display: flex; justify-content: space-between; }
+        button { cursor: pointer; border: none; border-radius: 4px; padding: 8px 16px; font-size: 13px; font-weight: 600; transition: 0.2s; }
+        .btn-add { background: #d9e2ec; color: #102a43; }
+        .btn-add:hover { background: #bcccdc; }
+        .btn-excel { background: var(--primary); color: white; }
+        .btn-excel:hover { background: #243b53; }
+        .btn-del { color: #cf1124; background: none; font-size: 18px; padding: 0 10px; }
+
+        .summary-wrapper { display: flex; justify-content: flex-end; margin-top: 20px; }
+        .summary-box { background: #f0f4f8; border-radius: 6px; padding: 20px; width: 320px; border: 1px solid #d9e2ec; }
+        .summary-item { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 14px; color: #334e68; }
+        .highlight { font-weight: bold; color: #102a43; font-size: 16px; }
+        .row-total { font-weight: 600; color: #486581; }
+    </style>
+</head>
+<body>
+
+<div class="nav" id="pageTitle">成本分析系統</div>
+
+<div class="container">
+    <div class="info-header">
+        <div><label>SI (系統整合商)</label><input type="text" id="siInput" oninput="updateTitle()"></div>
+        <div><label>EU (最終用戶)</label><input type="text" id="euInput" oninput="updateTitle()"></div>
+    </div>
+
+    <div class="btn-group">
+        <button class="btn-add" onclick="addRow()">+ 新增品項</button>
+        <button class="btn-excel" onclick="exportExcel()">匯出 Excel</button>
+    </div>
+
+    <table id="mainTable">
+        <thead>
+            <tr>
+                <th width="5%">項次</th>
+                <th width="35%">品名</th>
+                <th width="8%">數量</th>
+                <th width="12%">成本單價</th>
+                <th width="12%">經銷單價</th>
+                <th width="12%">成本總價</th>
+                <th width="12%">經銷總價</th>
+                <th width="4%"></th>
+            </tr>
+        </thead>
+        <tbody id="itemBody">
+            <tr>
+                <td class="row-index">1</td>
+                <td><input type="text" class="p-name cell-input" placeholder="請輸入品名"></td>
+                <td><input type="number" class="p-qty cell-input" value="0" oninput="calc()"></td>
+                <td><input type="number" class="p-cost cell-input" value="0" oninput="calc()" style="text-align: right;"></td>
+                <td><input type="number" class="p-sale cell-input" value="0" oninput="calc()" style="text-align: right;"></td>
+                <td class="row-total-cost row-total" style="text-align: right;">0</td>
+                <td class="row-total-sale row-total" style="text-align: right;">0</td>
+                <td></td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="summary-wrapper">
+        <div class="summary-box">
+            <div class="summary-item"><span>總計成本</span><span id="sumCost">0</span></div>
+            <div class="summary-item"><span>總計經銷</span><span id="sumSale">0</span></div>
+            <div class="summary-item"><span>調整前毛利</span><span id="preProfit" class="highlight">0</span></div>
+            <div class="summary-item"><span>調整前毛利率</span><span id="preRate">0.00%</span></div>
+            <div class="summary-item" style="border-top: 1px solid #d9e2ec; margin-top: 10px; padding-top: 10px;">
+                <span>暫估成本調整</span>
+                <input type="number" id="adjInput" style="width: 100px; text-align: right; border: 1px solid #bcccdc; border-radius: 4px; padding: 4px;" oninput="calc()">
+            </div>
+            <div id="adjArea" style="display: none;">
+                <div class="summary-item"><span>調整後毛利</span><span id="postProfit" class="highlight">0</span></div>
+                <div class="summary-item"><span>調整後毛利率</span><span id="postRate">0.00%</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function updateTitle() {
+        const si = document.getElementById('siInput').value || 'SI';
+        const eu = document.getElementById('euInput').value || 'EU';
+        document.getElementById('pageTitle').innerText = `${si}-${eu} 成本分析`;
+    }
+
+    function addRow() {
+        const tbody = document.getElementById('itemBody');
+        const nextIdx = tbody.rows.length + 1;
+        const row = `<tr>
+            <td class="row-index">${nextIdx}</td>
+            <td><input type="text" class="p-name cell-input"></td>
+            <td><input type="number" class="p-qty cell-input" value="0" oninput="calc()"></td>
+            <td><input type="number" class="p-cost cell-input" value="0" oninput="calc()" style="text-align: right;"></td>
+            <td><input type="number" class="p-sale cell-input" value="0" oninput="calc()" style="text-align: right;"></td>
+            <td class="row-total-cost row-total" style="text-align: right;">0</td>
+            <td class="row-total-sale row-total" style="text-align: right;">0</td>
+            <td><button class="btn-del" onclick="removeRow(this)">×</button></td>
+        </tr>`;
+        tbody.insertAdjacentHTML('beforeend', row);
+    }
+
+    function removeRow(btn) {
+        btn.closest('tr').remove();
+        document.querySelectorAll('.row-index').forEach((td, i) => td.innerText = i + 1);
+        calc();
+    }
+
+    function calc() {
+        let tC = 0, tS = 0;
+        document.querySelectorAll('#itemBody tr').forEach(tr => {
+            const q = parseFloat(tr.querySelector('.p-qty').value) || 0;
+            const c = parseFloat(tr.querySelector('.p-cost').value) || 0;
+            const s = parseFloat(tr.querySelector('.p-sale').value) || 0;
+            const rc = q * c, rs = q * s;
+            tr.querySelector('.row-total-cost').innerText = rc.toLocaleString();
+            tr.querySelector('.row-total-sale').innerText = rs.toLocaleString();
+            tC += rc; tS += rs;
+        });
+
+        const preP = tS - tC;
+        const preR = tS ? (preP / tS * 100).toFixed(2) : "0.00";
+        document.getElementById('sumCost').innerText = tC.toLocaleString();
+        document.getElementById('sumSale').innerText = tS.toLocaleString();
+        document.getElementById('preProfit').innerText = preP.toLocaleString();
+        document.getElementById('preRate').innerText = preR + '%';
+
+        const adjVal = document.getElementById('adjInput').value;
+        const area = document.getElementById('adjArea');
+        if (adjVal !== "") {
+            area.style.display = 'block';
+            const postP = preP + parseFloat(adjVal);
+            const postR = tS ? (postP / tS * 100).toFixed(2) : "0.00";
+            document.getElementById('postProfit').innerText = postP.toLocaleString();
+            document.getElementById('postRate').innerText = postR + '%';
+        } else {
+            area.style.display = 'none';
+        }
+    }
+
+    function exportExcel() {
+        const si = document.getElementById('siInput').value || 'SI';
+        const eu = document.getElementById('euInput').value || 'EU';
+        const rows = document.querySelectorAll('#itemBody tr');
+        const hasAdj = document.getElementById('adjInput').value !== "";
+
+        let ws_data = [["項次", "品名", "數量", "成本單價", "經銷單價", "成本總價", "經銷總價"]];
+        
+        rows.forEach((tr, i) => {
+            let r = i + 2; // Excel 行號從 2 開始 (標題佔第1行)
+            ws_data.push([
+                i + 1,
+                tr.querySelector('.p-name').value,
+                Number(tr.querySelector('.p-qty').value),
+                Number(tr.querySelector('.p-cost').value),
+                Number(tr.querySelector('.p-sale').value),
+                { f: `C${r}*D${r}` }, 
+                { f: `C${r}*E${r}` }
+            ]);
+        });
+
+        const lastDataRow = ws_data.length;
+        ws_data.push([], ["總計", "", "", "", "", { f: `SUM(F2:F${lastDataRow})` }, { f: `SUM(G2:G${lastDataRow})` }]);
+        
+        const sumRow = ws_data.length;
+        ws_data.push(["調整前毛利", "", "", "", "", "", { f: `G${sumRow}-F${sumRow}` }]);
+        ws_data.push(["調整前毛利率", "", "", "", "", "", { f: `G${ws_data.length}/G${sumRow}` }]);
+
+        if (hasAdj) {
+            ws_data.push(["暫估成本", "", "", "", "", "", Number(document.getElementById('adjInput').value)]);
+            const adjRowIdx = ws_data.length;
+            ws_data.push(["調整後毛利", "", "", "", "", "", { f: `G${adjRowIdx-2}+G${adjRowIdx}` }]);
+            ws_data.push(["調整後毛利率", "", "", "", "", "", { f: `G${ws_data.length}/G${sumRow}` }]);
+        }
+
+        const ws = XLSX.utils.aoa_to_sheet(ws_data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "成本分析");
+        XLSX.writeFile(wb, `${si}-${eu} 成本分析.xlsx`);
+    }
+</script>
+</body>
+</html>
